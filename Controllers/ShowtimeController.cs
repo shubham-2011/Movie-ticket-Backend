@@ -1,5 +1,6 @@
 using dotnet_movie_api.Databace;
 using dotnet_movie_api.Module;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -8,6 +9,7 @@ namespace dotnet_movie_api.Controllers
 {
     [Route("api/[controller]")]
     [ApiController]
+    [Authorize(Roles = "admin")]
     public class ShowtimeController : ControllerBase
     {
 
@@ -20,6 +22,7 @@ namespace dotnet_movie_api.Controllers
 
         // ✅ GET: api/showtime
         [HttpGet]
+        [AllowAnonymous]
         public async Task<ActionResult<IEnumerable<Showtime>>> GetShowtimes()
         {
             return await _context.Showtimes
@@ -30,6 +33,7 @@ namespace dotnet_movie_api.Controllers
 
         // ✅ GET: api/showtime/count
         [HttpGet("count")]
+        [AllowAnonymous]
         public async Task<int> GetCount()
         {
             return await _context.Showtimes.CountAsync();
@@ -37,6 +41,7 @@ namespace dotnet_movie_api.Controllers
 
         // ✅ GET: api/showtime/5
         [HttpGet("{id}")]
+        [AllowAnonymous]
         public async Task<ActionResult<Showtime>> GetShowtime(int id)
         {
             var showtime = await _context.Showtimes
@@ -94,6 +99,7 @@ namespace dotnet_movie_api.Controllers
             {
                 StartTime = start,
                 EndTime = end,
+                BasePrice = 0,
                 MovieId = dto.MovieId,
                 ScreenId = dto.ScreenId
             };
@@ -166,6 +172,7 @@ namespace dotnet_movie_api.Controllers
 
         // ✅ GET: api/showtime/5/seat-status
         [HttpGet("{id}/seat-status")]
+        [AllowAnonymous]
         public async Task<ActionResult<IEnumerable<SeatResponseDto>>> GetSeatStatus(int id)
         {
             var showtime = await _context.Showtimes
@@ -183,16 +190,38 @@ namespace dotnet_movie_api.Controllers
 
             // Get IDs of all booked seats for this showtime
             var bookedSeatIds = showtime.Bookings
+                .Where(booking => booking.Status != "Cancelled")
                 .SelectMany(b => b.SelectedSeats)
                 .Select(bs => bs.SeatId)
                 .ToHashSet();
+
+            var now = DateTime.UtcNow;
+            var expiredHolds = await _context.SeatHolds
+                .Where(hold => hold.ShowtimeId == id && hold.ExpiresAt <= now)
+                .ToListAsync();
+            if (expiredHolds.Count > 0)
+            {
+                _context.SeatHolds.RemoveRange(expiredHolds);
+                await _context.SaveChangesAsync();
+            }
+
+            var heldSeatIds = await _context.SeatHolds
+                .Where(hold => hold.ShowtimeId == id && hold.ExpiresAt > now)
+                .Select(hold => hold.SeatId)
+                .ToListAsync();
+            var heldSeatIdSet = heldSeatIds.ToHashSet();
 
             var seatStatuses = allSeats.Select(s => new SeatResponseDto
             {
                 Id = s.Id,
                 Row = s.Row,
                 Number = s.Number,
-                IsAvailable = !bookedSeatIds.Contains(s.Id),
+                IsAvailable = !bookedSeatIds.Contains(s.Id) && !heldSeatIdSet.Contains(s.Id),
+                Status = bookedSeatIds.Contains(s.Id)
+                    ? "Sold"
+                    : heldSeatIdSet.Contains(s.Id)
+                        ? "Held"
+                        : "Available",
                 Price = s.Price
             }).ToList();
 

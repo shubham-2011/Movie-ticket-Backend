@@ -6,5 +6,6 @@ namespace dotnet_movie_api.Module
         public int? UserId { get; set; }
         public int? AdminId { get; set; }
         public List<int> SeatIds { get; set; } = new();
+        public Guid? LockToken { get; set; }
     }
 }

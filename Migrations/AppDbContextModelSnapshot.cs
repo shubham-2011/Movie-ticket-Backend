@@ -31,7 +31,8 @@ namespace dotnet_movie_api.Migrations
                     MySqlPropertyBuilderExtensions.UseMySqlIdentityColumn(b.Property<int>("Id"));
 
                     b.Property<string>("Email")
-                        .HasColumnType("longtext");
+                        .HasMaxLength(320)
+                        .HasColumnType("varchar(320)");
 
                     b.Property<string>("Name")
                         .HasColumnType("longtext");
@@ -44,6 +45,9 @@ namespace dotnet_movie_api.Migrations
                         .HasColumnType("longtext");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("Email")
+                        .IsUnique();
 
                     b.ToTable("Admins");
                 });
@@ -103,6 +107,7 @@ namespace dotnet_movie_api.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("BookingId");
+                    b.HasIndex("BookingId", "SeatId").IsUnique();
 
                     b.HasIndex("SeatId");
 
@@ -117,8 +122,20 @@ namespace dotnet_movie_api.Migrations
 
                     MySqlPropertyBuilderExtensions.UseMySqlIdentityColumn(b.Property<int>("Id"));
 
+                    b.Property<double?>("Lat")
+                        .HasColumnType("double");
+
+                    b.Property<double?>("Lng")
+                        .HasColumnType("double");
+
                     b.Property<string>("State")
                         .HasColumnType("longtext");
+
+                    b.Property<string>("CountryCode")
+                        .IsRequired()
+                        .HasMaxLength(2)
+                        .HasDefaultValue("IN")
+                        .HasColumnType("varchar(2)");
 
                     b.Property<string>("city")
                         .HasColumnType("longtext");
@@ -239,6 +256,17 @@ namespace dotnet_movie_api.Migrations
                         .IsRequired()
                         .HasColumnType("longtext");
 
+                    b.Property<string>("ScreenType")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("varchar(40)");
+
+                    b.Property<string>("LayoutStyle")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("varchar(20)")
+                        .HasDefaultValue("Rectangular");
+
                     b.Property<int>("TheaterId")
                         .HasColumnType("int");
 
@@ -260,6 +288,9 @@ namespace dotnet_movie_api.Migrations
                     b.Property<int>("Number")
                         .HasColumnType("int");
 
+                    b.Property<decimal>("Price")
+                        .HasColumnType("decimal(65,30)");
+
                     b.Property<string>("Row")
                         .IsRequired()
                         .HasColumnType("longtext");
@@ -276,6 +307,44 @@ namespace dotnet_movie_api.Migrations
                     b.HasIndex("ScreenId");
 
                     b.ToTable("Seats");
+                });
+
+            modelBuilder.Entity("dotnet_movie_api.Module.SeatHold", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    MySqlPropertyBuilderExtensions.UseMySqlIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<DateTime>("ExpiresAt")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<Guid>("LockToken")
+                        .HasColumnType("char(36)");
+
+                    b.Property<string>("OwnerKey")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("varchar(64)");
+
+                    b.Property<int>("SeatId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("ShowtimeId")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ExpiresAt");
+                    b.HasIndex("LockToken");
+                    b.HasIndex("SeatId");
+                    b.HasIndex("ShowtimeId", "SeatId").IsUnique();
+
+                    b.ToTable("SeatHolds");
                 });
 
             modelBuilder.Entity("dotnet_movie_api.Module.Showtime", b =>
@@ -321,9 +390,31 @@ namespace dotnet_movie_api.Migrations
                     b.Property<int?>("LocationId")
                         .HasColumnType("int");
 
+                    b.Property<double?>("Lat")
+                        .HasColumnType("double");
+
+                    b.Property<double?>("Lng")
+                        .HasColumnType("double");
+
+                    b.Property<string>("FormattedAddress")
+                        .HasMaxLength(500)
+                        .HasColumnType("varchar(500)");
+
+                    b.Property<string>("GooglePlaceId")
+                        .HasMaxLength(255)
+                        .HasColumnType("varchar(255)");
+
+                    b.Property<string>("Locality")
+                        .HasMaxLength(120)
+                        .HasColumnType("varchar(120)");
+
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasColumnType("longtext");
+
+                    b.Property<string>("PostalCode")
+                        .HasMaxLength(15)
+                        .HasColumnType("varchar(15)");
 
                     b.HasKey("Id");
 
@@ -341,7 +432,8 @@ namespace dotnet_movie_api.Migrations
                     MySqlPropertyBuilderExtensions.UseMySqlIdentityColumn(b.Property<int>("Id"));
 
                     b.Property<string>("Email")
-                        .HasColumnType("longtext");
+                        .HasMaxLength(320)
+                        .HasColumnType("varchar(320)");
 
                     b.Property<string>("Name")
                         .HasColumnType("longtext");
@@ -354,6 +446,9 @@ namespace dotnet_movie_api.Migrations
                         .HasColumnType("longtext");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("Email")
+                        .IsUnique();
 
                     b.ToTable("Users");
                 });
@@ -400,6 +495,24 @@ namespace dotnet_movie_api.Migrations
                     b.Navigation("Seat");
                 });
 
+            modelBuilder.Entity("dotnet_movie_api.Module.SeatHold", b =>
+                {
+                    b.HasOne("dotnet_movie_api.Module.Seat", "Seat")
+                        .WithMany("SeatHolds")
+                        .HasForeignKey("SeatId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("dotnet_movie_api.Module.Showtime", "Showtime")
+                        .WithMany("SeatHolds")
+                        .HasForeignKey("ShowtimeId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Seat");
+                    b.Navigation("Showtime");
+                });
+
             modelBuilder.Entity("dotnet_movie_api.Module.Review", b =>
                 {
                     b.HasOne("dotnet_movie_api.Module.Movie", "Movie")
@@ -439,6 +552,7 @@ namespace dotnet_movie_api.Migrations
                         .IsRequired();
 
                     b.Navigation("Screen");
+                    b.Navigation("SeatHolds");
                 });
 
             modelBuilder.Entity("dotnet_movie_api.Module.Showtime", b =>
@@ -458,6 +572,7 @@ namespace dotnet_movie_api.Migrations
                     b.Navigation("Movie");
 
                     b.Navigation("Screen");
+                    b.Navigation("SeatHolds");
                 });
 
             modelBuilder.Entity("dotnet_movie_api.Module.Theater", b =>

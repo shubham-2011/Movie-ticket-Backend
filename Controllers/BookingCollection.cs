@@ -1,5 +1,6 @@
 using dotnet_movie_api.Databace;
 using dotnet_movie_api.Module;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 
@@ -7,6 +8,7 @@ namespace dotnet_movie_api.Controllers
 {
     [Route("api/[controller]")]
     [ApiController]
+    [Authorize(Roles = "admin")]
     public class BookingSeatController : ControllerBase
     {
         private readonly AppDbContext _context;
@@ -46,7 +48,8 @@ namespace dotnet_movie_api.Controllers
         {
             // 🔒 Prevent double booking
             var alreadyBooked = await _context.BookingSeats
-                .AnyAsync(bs => bs.SeatId == bookingSeat.SeatId);
+                .AnyAsync(bs => bs.SeatId == bookingSeat.SeatId &&
+                                bs.Booking.Status != "Cancelled");
 
             if (alreadyBooked)
                 return BadRequest("Seat already booked!");
@@ -65,7 +68,7 @@ namespace dotnet_movie_api.Controllers
 
             // 🔒 Check already booked seats
             var bookedSeats = await _context.BookingSeats
-                .Where(bs => seatIds.Contains(bs.SeatId))
+                .Where(bs => seatIds.Contains(bs.SeatId) && bs.Booking.Status != "Cancelled")
                 .Select(bs => bs.SeatId)
                 .ToListAsync();
 

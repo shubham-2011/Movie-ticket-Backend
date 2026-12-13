@@ -10,5 +10,6 @@ namespace dotnet_movie_api.Module
 
         public int ScreenId { get; set; }
         public Screen? Screen { get; set; }
+        public List<SeatHold> SeatHolds { get; set; } = new();
     }
 }
