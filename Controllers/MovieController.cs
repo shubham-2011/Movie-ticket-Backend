@@ -1,6 +1,7 @@
 
 using dotnet_movie_api.Databace;
 using dotnet_movie_api.Module;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -8,6 +9,7 @@ using Microsoft.EntityFrameworkCore;
 namespace dotnet_movie_api.Controllers
 {
     [ApiController]
+    [Authorize(Roles = "admin")]
     [Route("api/[controller]")]
     public class MovieController: ControllerBase
     {
@@ -19,11 +21,13 @@ namespace dotnet_movie_api.Controllers
         }
 
         [HttpGet]
+        [AllowAnonymous]
         public async Task<ActionResult<IEnumerable<Movie>>> GetMovies()
         {
             return await _context.Movies.ToListAsync();
         }
         [HttpGet("recomened")]
+        [AllowAnonymous]
         public async Task<ActionResult<IEnumerable<Movie>>> GetRecommendedMovies()
         {
             var movies = await _context.Movies
@@ -33,12 +37,14 @@ namespace dotnet_movie_api.Controllers
             return Ok(movies);
         }
         [HttpGet("movies-count")]
+        [AllowAnonymous]
         public async Task<IActionResult> GetMoviesCount()
         {
             var count = await _context.Movies.CountAsync();
             return Ok($"{count}");
         }
         [HttpGet("{id}")]
+        [AllowAnonymous]
         public async Task<ActionResult<Movie>> GetMovieById(int id)
         {
             var movie = await _context.Movies
@@ -163,6 +169,7 @@ namespace dotnet_movie_api.Controllers
         }
 
         [HttpGet("get-all-movies")]
+        [AllowAnonymous]
         public async Task<IActionResult> GetAll()
         {
             var movies = await _context.Movies.ToListAsync();

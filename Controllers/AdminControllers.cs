@@ -1,5 +1,6 @@
 using dotnet_movie_api.Databace;
 using dotnet_movie_api.Module;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
@@ -8,6 +9,7 @@ using System.Security.Claims;
 using System.Text;
 
 [ApiController]
+[Authorize(Roles = "admin")]
 [Route("api/[controller]")]
 public class AdminControllers : ControllerBase
 {
@@ -26,14 +28,13 @@ public class AdminControllers : ControllerBase
     {
         var claims = new[]
         {
-            new Claim(JwtRegisteredClaimNames.Sub, admin.Email),
+            new Claim(JwtRegisteredClaimNames.Sub, admin.Email!),
             new Claim("id", admin.Id.ToString()),
-            new Claim("name", admin.Name ?? "")
+            new Claim("name", admin.Name ?? ""),
+            new Claim("role", "admin")
         };
 
-        var key = new SymmetricSecurityKey(
-            Encoding.UTF8.GetBytes(_config["Jwt:Key"])
-        );
+        var key = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(_config["Jwt:Key"]!));
 
         var creds = new SigningCredentials(key, SecurityAlgorithms.HmacSha256);
 
@@ -41,7 +42,7 @@ public class AdminControllers : ControllerBase
             issuer: _config["Jwt:Issuer"],
             audience: _config["Jwt:Audience"],
             claims: claims,
-            expires: DateTime.Now.AddHours(2),
+            expires: DateTime.UtcNow.AddHours(2),
             signingCredentials: creds
         );
 
@@ -53,10 +54,20 @@ public class AdminControllers : ControllerBase
         if (!ModelState.IsValid)
             return BadRequest(ModelState);
 
-        // 🛑 Check if email already exists
-        if (await _context.Admins.AnyAsync(a => a.Email == admin.Email))
+        if (string.IsNullOrWhiteSpace(admin.Password) || admin.Password.Length < 6)
+            return BadRequest("Password must be at least 6 characters.");
+
+        if (string.IsNullOrWhiteSpace(admin.Email))
+            return BadRequest("Email is required.");
+
+        admin.Email = admin.Email.Trim().ToLowerInvariant();
+        admin.Role = "admin";
+        var normalizedEmail = admin.Email;
+
+        if (await _context.Admins.AnyAsync(a => a.Email != null && a.Email.ToLower() == normalizedEmail) ||
+            await _context.Users.AnyAsync(user => user.Email != null && user.Email.ToLower() == normalizedEmail))
         {
-            return BadRequest("Email already exists");
+            return Conflict("Email already exists.");
         }
 
         // 🔐 Hash password
@@ -65,12 +76,27 @@ public class AdminControllers : ControllerBase
         _context.Admins.Add(admin);
         await _context.SaveChangesAsync();
 
-        return Ok(admin);
+        return Ok(new
+        {
+            admin.Id,
+            admin.Name,
+            admin.Email,
+            admin.Role
+        });
     }
     [HttpGet]
     public async Task<IActionResult> GetAll()
     {
-        var admins = await _context.Admins.ToListAsync();
+        var admins = await _context.Admins
+            .Select(admin => new
+            {
+                admin.Id,
+                admin.Name,
+                admin.Email,
+                admin.Role
+            })
+            .ToListAsync();
+
         return Ok(admins);
     }
     [HttpGet("{id}")]
@@ -81,25 +107,58 @@ public class AdminControllers : ControllerBase
         if (admin == null)
             return NotFound();
 
-        return Ok(admin);
+        return Ok(new
+        {
+            admin.Id,
+            admin.Name,
+            admin.Email,
+            admin.Role
+        });
     }
     [HttpPut("{id}")]
-    public async Task<IActionResult> Update(int id, Admin updatedAdmin)
+    public async Task<IActionResult> Update(int id, UpdateAdminPasswordRequest request)
     {
+        if (User.FindFirst("id")?.Value != id.ToString())
+            return Forbid();
+
         var admin = await _context.Admins.FindAsync(id);
 
         if (admin == null)
             return NotFound();
 
-        admin.Name = updatedAdmin.Name;
-        admin.Email = updatedAdmin.Email;
+        if (string.IsNullOrWhiteSpace(request.OldPassword) ||
+            string.IsNullOrWhiteSpace(admin.Password) ||
+            !BCrypt.Net.BCrypt.Verify(request.OldPassword, admin.Password))
+            return BadRequest("Current password is incorrect.");
 
-        // 🔐 Always hash password
-        admin.Password = BCrypt.Net.BCrypt.HashPassword(updatedAdmin.Password);
+        if (string.IsNullOrWhiteSpace(request.NewPassword) || request.NewPassword.Length < 6)
+            return BadRequest("Password must be at least 6 characters.");
+
+        if (!string.IsNullOrWhiteSpace(request.Email))
+        {
+            var normalizedEmail = request.Email.Trim().ToLower();
+            if (await _context.Admins.AnyAsync(other => other.Id != id &&
+                    other.Email != null && other.Email.ToLower() == normalizedEmail) ||
+                await _context.Users.AnyAsync(user =>
+                    user.Email != null && user.Email.ToLower() == normalizedEmail))
+                return Conflict("Email already exists.");
+
+            admin.Email = normalizedEmail;
+        }
+
+        admin.Name = request.Name ?? admin.Name;
+
+        admin.Password = BCrypt.Net.BCrypt.HashPassword(request.NewPassword);
 
         await _context.SaveChangesAsync();
 
-        return Ok(admin);
+        return Ok(new
+        {
+            admin.Id,
+            admin.Name,
+            admin.Email,
+            admin.Role
+        });
     }
     [HttpDelete("{id}")]
     public async Task<IActionResult> Delete(int id)
@@ -115,15 +174,22 @@ public class AdminControllers : ControllerBase
         return Ok("Admin deleted successfully");
     }
     [HttpPost("login")]
-    public async Task<IActionResult> Login([FromBody] Admin loginData)
+    [AllowAnonymous]
+    public async Task<IActionResult> Login([FromBody] AdminLoginRequest loginData)
     {
+        if (string.IsNullOrWhiteSpace(loginData.Email) ||
+            string.IsNullOrWhiteSpace(loginData.Password))
+            return Unauthorized("Invalid email or password");
+
+        var email = loginData.Email.Trim().ToLowerInvariant();
         var admin = await _context.Admins
-            .FirstOrDefaultAsync(a => a.Email == loginData.Email); // 👈 HERE
+            .FirstOrDefaultAsync(a => a.Email == email);
 
         if (admin == null)
             return Unauthorized("Invalid email or password");
 
-        bool isValid = BCrypt.Net.BCrypt.Verify(loginData.Password, admin.Password);
+        bool isValid = !string.IsNullOrWhiteSpace(admin.Password) &&
+                       BCrypt.Net.BCrypt.Verify(loginData.Password, admin.Password);
 
         if (!isValid)
             return Unauthorized("Invalid email or password");
@@ -138,5 +204,19 @@ public class AdminControllers : ControllerBase
             admin.Email,
             admin.Role
         });
+    }
+
+    public class UpdateAdminPasswordRequest
+    {
+        public string? Name { get; set; }
+        public string? Email { get; set; }
+        public string? OldPassword { get; set; }
+        public string? NewPassword { get; set; }
+    }
+
+    public class AdminLoginRequest
+    {
+        public string? Email { get; set; }
+        public string? Password { get; set; }
     }
 }

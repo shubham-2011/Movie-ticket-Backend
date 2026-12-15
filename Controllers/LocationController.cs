@@ -1,91 +1,112 @@
-using dotnet_movie_api.Databace;
-using dotnet_movie_api.Module;
+using dotnet_movie_api.Contracts;
+using dotnet_movie_api.Services;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.EntityFrameworkCore;
 
-namespace dotnet_movie_api.Controllers
+namespace dotnet_movie_api.Controllers;
+
+[ApiController]
+[Authorize(Roles = "admin")]
+[Route("api/[controller]")]
+public class LocationController : ControllerBase
 {
-    [ApiController]
+    private readonly ILocationCatalogService _service;
 
-    [Route("api/[controller]")]
-    public class LocationController: ControllerBase
+    public LocationController(ILocationCatalogService service) => _service = service;
+
+    [HttpGet]
+    [AllowAnonymous]
+    public async Task<ActionResult<IEnumerable<LocationResponse>>> GetLocations(
+        CancellationToken cancellationToken) =>
+        Ok(await _service.GetAllAsync(cancellationToken));
+
+    [HttpGet("{id:int}")]
+    [AllowAnonymous]
+    public async Task<ActionResult<LocationResponse>> GetLocation(
+        int id,
+        CancellationToken cancellationToken)
     {
-        private readonly AppDbContext _context;
-        public LocationController(AppDbContext context) => _context = context;
+        var location = await _service.GetByIdAsync(id, cancellationToken);
+        return location is null ? NotFound() : Ok(location);
+    }
 
-        // 1. READ ALL: GET api/location
-        [HttpGet]
-        public async Task<ActionResult<IEnumerable<Location>>> GetLocations()
+    [HttpPost]
+    public async Task<ActionResult<LocationResponse>> PostLocation(
+        CreateLocationRequest request,
+        CancellationToken cancellationToken)
+    {
+        try
         {
-            return await _context.Locations.ToListAsync();
-        }
-      
-        // 2. READ ONE: GET api/location/5
-        [HttpGet("{id}")]
-        public async Task<ActionResult<Location>> GetLocation(int id)
-        {
-            var location = await _context.Locations.FindAsync(id);
-            if (location == null) return NotFound();
-            return location;
-        }
-
-        // 3. CREATE: POST api/location
-        [HttpPost]
-        public async Task<ActionResult<Location>> PostLocation(Location location)
-        {
-            _context.Locations.Add(location);
-            await _context.SaveChangesAsync();
-
+            var location = await _service.CreateAsync(request, cancellationToken);
             return CreatedAtAction(nameof(GetLocation), new { id = location.Id }, location);
         }
-
-        [HttpPost("bulk")]
-        public async Task<ActionResult<IEnumerable<Location>>> PostLocations(List<Location> locations)
+        catch (CatalogConflictException exception)
         {
-            _context.Locations.AddRange(locations);
-            await _context.SaveChangesAsync();
-            return Ok(locations);
+            return Conflict(new ProblemDetails
+            {
+                Title = "City already exists",
+                Detail = exception.Message,
+                Status = StatusCodes.Status409Conflict
+            });
         }
+    }
 
-        // 4. UPDATE: PUT api/location/5
-        [HttpPut("{id}")]
-        public async Task<IActionResult> PutLocation(int id, Location location)
+    [HttpPost("bulk")]
+    public async Task<ActionResult<IEnumerable<LocationResponse>>> PostLocations(
+        IReadOnlyList<CreateLocationRequest> requests,
+        CancellationToken cancellationToken)
+    {
+        try
         {
-            if (id != location.Id) return BadRequest("ID mismatch");
-
-            _context.Entry(location).State = EntityState.Modified;
-
-            try
-            {
-                await _context.SaveChangesAsync();
-            }
-            catch (DbUpdateConcurrencyException)
-            {
-                if (!_context.Locations.Any(e => e.Id == id)) return NotFound();
-                throw;
-            }
-
-            return NoContent();
+            return Ok(await _service.CreateManyAsync(requests, cancellationToken));
         }
-
-        // 5. DELETE: DELETE api/location/5
-        [HttpDelete("{id}")]
-        public async Task<IActionResult> DeleteLocation(int id)
+        catch (CatalogConflictException exception)
         {
-            var location = await _context.Locations.FindAsync(id);
-            if (location == null) return NotFound();
-
-            // Handle dependencies: Set LocationId to null in associated Theaters
-            var theaters = await _context.Theaters.Where(t => t.LocationId == id).ToListAsync();
-            foreach (var theater in theaters)
+            return Conflict(new ProblemDetails
             {
-                theater.LocationId = null;
-            }
-
-            _context.Locations.Remove(location);
-            await _context.SaveChangesAsync();
-
-            return NoContent();
+                Title = "Duplicate city",
+                Detail = exception.Message,
+                Status = StatusCodes.Status409Conflict
+            });
         }
+    }
+
+    [HttpPut("{id:int}")]
+    public async Task<IActionResult> PutLocation(
+        int id,
+        UpdateLocationRequest request,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            var location = await _service.UpdateAsync(id, request, cancellationToken);
+            return location is null ? NotFound() : Ok(location);
+        }
+        catch (CatalogConflictException exception)
+        {
+            return Conflict(new ProblemDetails
+            {
+                Title = "Duplicate city",
+                Detail = exception.Message,
+                Status = StatusCodes.Status409Conflict
+            });
+        }
+    }
+
+    [HttpDelete("{id:int}")]
+    public async Task<IActionResult> DeleteLocation(int id, CancellationToken cancellationToken)
+    {
+        var result = await _service.DeleteAsync(id, cancellationToken);
+        return result switch
+        {
+            CatalogDeleteStatus.NotFound => NotFound(),
+            CatalogDeleteStatus.InUse => Conflict(new ProblemDetails
+            {
+                Title = "City is in use",
+                Detail = "Move or remove its theaters before deleting this city.",
+                Status = StatusCodes.Status409Conflict
+            }),
+            _ => NoContent()
+        };
     }
 }

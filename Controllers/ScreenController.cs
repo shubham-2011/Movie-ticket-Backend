@@ -1,181 +1,122 @@
-using dotnet_movie_api.Databace;
-using dotnet_movie_api.Module;
-using Microsoft.AspNetCore.Http;
+using dotnet_movie_api.Contracts;
+using dotnet_movie_api.Services;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.EntityFrameworkCore;
 
-namespace dotnet_movie_api.Controllers
+namespace dotnet_movie_api.Controllers;
+
+[Route("api/[controller]")]
+[ApiController]
+[Authorize(Roles = "admin")]
+public class ScreenController : ControllerBase
 {
-    [Route("api/[controller]")]
-    [ApiController]
-    public class ScreenController : ControllerBase
+    private readonly IScreenCatalogService _service;
+
+    public ScreenController(IScreenCatalogService service) => _service = service;
+
+    [HttpGet]
+    [AllowAnonymous]
+    public async Task<ActionResult<IEnumerable<ScreenResponse>>> GetAll(
+        CancellationToken cancellationToken) =>
+        Ok(await _service.GetAllAsync(cancellationToken));
+
+    [HttpGet("{id:int}")]
+    [AllowAnonymous]
+    public async Task<ActionResult<ScreenDetailsResponse>> GetScreen(
+        int id,
+        CancellationToken cancellationToken)
     {
-        private readonly AppDbContext _context;
+        var screen = await _service.GetByIdAsync(id, cancellationToken);
+        return screen is null ? NotFound() : Ok(screen);
+    }
 
-        public ScreenController(AppDbContext context)
+    [HttpPost]
+    public async Task<ActionResult<ScreenDetailsResponse>> Create(
+        CreateScreenRequest request,
+        CancellationToken cancellationToken)
+    {
+        try
         {
-            _context = context;
+            var screen = await _service.CreateAsync(request, cancellationToken);
+            return CreatedAtAction(nameof(GetScreen), new { id = screen.Id }, screen);
         }
-
-        // ✅ GET: api/screen
-        [HttpGet]
-        public async Task<IActionResult> GetAll()
+        catch (CatalogValidationException exception)
         {
-            var screens = await _context.Screens
-                .Include(s => s.Theater)
-                .ThenInclude(t => t.Location)
-                .Select(s => new
-                {
-                    s.Id,
-                    s.Name,
-                    s.Capacity,
-                    s.ScreenType,
-                    s.TheaterId,
-                    TheaterName = s.Theater.Name,
-                    LocationId = s.Theater.LocationId,
-                    City = s.Theater.Location != null ? s.Theater.Location.city : "Unknown",
-                    State = s.Theater.Location != null ? s.Theater.Location.State : "Unknown"
-                })
-                .ToListAsync();
-
-            return Ok(screens);
-        }
-
-        // ✅ GET: api/screen/5
-        [HttpGet("{id}")]
-        public async Task<ActionResult<Screen>> GetScreen(int id)
-        {
-            var screen = await _context.Screens
-                .Include(s => s.Theater)
-                .Include(s => s.Seats)
-                .Include(s => s.Showtimes)
-                .FirstOrDefaultAsync(s => s.Id == id);
-
-            if (screen == null)
-                return NotFound();
-
-            return screen;
-        }
-
-        // ✅ POST: api/screen
-        [HttpPost]
-
-        [HttpPost]
-        public async Task<IActionResult> Create(ScreenDto dto)
-        {
-            if (!ModelState.IsValid)
-                return BadRequest(ModelState);
-
-            // Optional: check if Theater exists
-            var theaterExists = await _context.Theaters
-                .AnyAsync(t => t.Id == dto.TheaterId);
-
-            if (!theaterExists)
-                return BadRequest("Invalid TheaterId ❌");
-
-            var screen = new Screen
+            return BadRequest(new ProblemDetails
             {
-                Name = dto.Name,
-                Capacity = dto.Capacity,
-                ScreenType = dto.ScreenType ?? "2D",
-                TheaterId = dto.TheaterId
-            };
-
-            _context.Screens.Add(screen);
-            await _context.SaveChangesAsync();
-
-            // ✅ Fetch with Theater (fix null issue)
-            var result = await _context.Screens
-                .Include(s => s.Theater)
-                .Where(s => s.Id == screen.Id)
-                .Select(s => new
-                {
-                    s.Id,
-                    s.Name,
-                    s.Capacity,
-                    s.ScreenType,
-                    s.TheaterId,
-                    TheaterName = s.Theater.Name
-                })
-                .FirstOrDefaultAsync();
-
-            return Ok(result);
+                Title = "Invalid screen details",
+                Detail = exception.Message,
+                Status = StatusCodes.Status400BadRequest
+            });
         }
-
-        // ✅ PUT: api/screen/5
-        [HttpPut("{id}")]
-        public async Task<IActionResult> UpdateScreen(int id, ScreenDto dto)
+        catch (CatalogConflictException exception)
         {
-            if (!ModelState.IsValid)
-                return BadRequest(ModelState);
-
-            var screen = await _context.Screens.FindAsync(id);
-
-            if (screen == null)
-                return NotFound();
-
-            // ✅ Validate Theater
-            var theaterExists = await _context.Theaters
-                .AnyAsync(t => t.Id == dto.TheaterId);
-
-            if (!theaterExists)
-                return BadRequest("Invalid TheaterId ❌");
-
-            // ✅ Update fields safely
-            screen.Name = dto.Name;
-            screen.Capacity = dto.Capacity;
-            screen.ScreenType = dto.ScreenType ?? "2D";
-            screen.TheaterId = dto.TheaterId;
-
-            await _context.SaveChangesAsync();
-
-            // ✅ Return clean response (no circular issue)
-            var result = await _context.Screens
-                .Include(s => s.Theater)
-                .Where(s => s.Id == id)
-                .Select(s => new
-                {
-                    s.Id,
-                    s.Name,
-                    s.Capacity,
-                    s.ScreenType,
-                    s.TheaterId,
-                    TheaterName = s.Theater.Name
-                })
-                .FirstOrDefaultAsync();
-
-            return Ok(result);
-        }
-        // ✅ DELETE: api/screen/5
-        [HttpDelete("{id}")]
-        public async Task<IActionResult> DeleteScreen(int id)
-        {
-            var screen = await _context.Screens.FindAsync(id);
-
-            if (screen == null)
-                return NotFound();
-
-            _context.Screens.Remove(screen);
-            await _context.SaveChangesAsync();
-
-            return NoContent();
-        }
-
-        // ✅ GET: api/screen/by-theater/1
-        [HttpGet("by-theater/{theaterId}")]
-        public async Task<ActionResult<IEnumerable<Screen>>> GetByTheater(int theaterId)
-        {
-            return await _context.Screens
-                .Where(s => s.TheaterId == theaterId)
-                .Include(s => s.Theater)
-                .ToListAsync();
-        }
-
-        // ✅ GET: api/screen/count
-        [HttpGet("count")]
-        public async Task<int> GetCount()
-        {
-            return await _context.Screens.CountAsync();
+            return Conflict(new ProblemDetails
+            {
+                Title = "Screen conflict",
+                Detail = exception.Message,
+                Status = StatusCodes.Status409Conflict
+            });
         }
     }
+
+    [HttpPut("{id:int}")]
+    public async Task<IActionResult> UpdateScreen(
+        int id,
+        UpdateScreenRequest request,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            var screen = await _service.UpdateAsync(id, request, cancellationToken);
+            return screen is null ? NotFound() : Ok(screen);
+        }
+        catch (CatalogValidationException exception)
+        {
+            return BadRequest(new ProblemDetails
+            {
+                Title = "Invalid screen details",
+                Detail = exception.Message,
+                Status = StatusCodes.Status400BadRequest
+            });
+        }
+        catch (CatalogConflictException exception)
+        {
+            return Conflict(new ProblemDetails
+            {
+                Title = "Screen conflict",
+                Detail = exception.Message,
+                Status = StatusCodes.Status409Conflict
+            });
+        }
+    }
+
+    [HttpDelete("{id:int}")]
+    public async Task<IActionResult> DeleteScreen(int id, CancellationToken cancellationToken)
+    {
+        var result = await _service.DeleteAsync(id, cancellationToken);
+        return result switch
+        {
+            CatalogDeleteStatus.NotFound => NotFound(),
+            CatalogDeleteStatus.InUse => Conflict(new ProblemDetails
+            {
+                Title = "Screen is in use",
+                Detail = "Remove its seats and shows before deleting this screen.",
+                Status = StatusCodes.Status409Conflict
+            }),
+            _ => NoContent()
+        };
+    }
+
+    [HttpGet("by-theater/{theaterId:int}")]
+    [AllowAnonymous]
+    public async Task<ActionResult<IEnumerable<ScreenResponse>>> GetByTheater(
+        int theaterId,
+        CancellationToken cancellationToken) =>
+        Ok(await _service.GetByTheaterAsync(theaterId, cancellationToken));
+
+    [HttpGet("count")]
+    [AllowAnonymous]
+    public async Task<int> GetCount(CancellationToken cancellationToken) =>
+        await _service.GetCountAsync(cancellationToken);
 }

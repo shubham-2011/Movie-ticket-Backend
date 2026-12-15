@@ -1,0 +1,138 @@
+@baseUrl = http://localhost:5002
+@token = replace-with-admin-token
+@locationId = 1
+@theaterId = 1
+@screenId = 1
+
+### List cities
+GET {{baseUrl}}/api/location
+
+### Get a city
+GET {{baseUrl}}/api/location/{{locationId}}
+
+### Create a city
+POST {{baseUrl}}/api/location
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "city": "Pune",
+  "state": "Maharashtra",
+  "countryCode": "IN"
+}
+
+### Create multiple cities
+POST {{baseUrl}}/api/location/bulk
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+[
+  {
+    "city": "Mumbai",
+    "state": "Maharashtra",
+    "countryCode": "IN"
+  }
+]
+
+### Update a city
+PUT {{baseUrl}}/api/location/{{locationId}}
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "city": "Pune",
+  "state": "Maharashtra",
+  "countryCode": "IN"
+}
+
+### Delete a city (409 when theaters use it)
+DELETE {{baseUrl}}/api/location/{{locationId}}
+Authorization: Bearer {{token}}
+
+### List theaters
+GET {{baseUrl}}/api/theater
+
+### Get theater count
+GET {{baseUrl}}/api/theater/theator-count
+
+### Get a theater
+GET {{baseUrl}}/api/theater/{{theaterId}}
+
+### List theaters in a city
+GET {{baseUrl}}/api/theater/by-location/{{locationId}}
+
+### Create a theater
+POST {{baseUrl}}/api/theater
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "name": "MovieZone Viman Nagar",
+  "locationId": {{locationId}},
+  "formattedAddress": "Viman Nagar, Pune, Maharashtra, India",
+  "locality": "Viman Nagar",
+  "postalCode": "411014",
+  "googlePlaceId": "replace-with-place-id",
+  "lat": 18.5679,
+  "lng": 73.9143
+}
+
+### Update a theater
+PUT {{baseUrl}}/api/theater/{{theaterId}}
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "name": "MovieZone Viman Nagar",
+  "locationId": {{locationId}},
+  "formattedAddress": "Viman Nagar, Pune, Maharashtra, India",
+  "locality": "Viman Nagar",
+  "postalCode": "411014",
+  "googlePlaceId": "replace-with-place-id",
+  "lat": 18.5679,
+  "lng": 73.9143
+}
+
+### Delete a theater (409 when it has screens)
+DELETE {{baseUrl}}/api/theater/{{theaterId}}
+Authorization: Bearer {{token}}
+
+### List screens
+GET {{baseUrl}}/api/screen
+
+### Get screen details and seats
+GET {{baseUrl}}/api/screen/{{screenId}}
+
+### List screens for a theater
+GET {{baseUrl}}/api/screen/by-theater/{{theaterId}}
+
+### Get screen count
+GET {{baseUrl}}/api/screen/count
+
+### Create a screen
+POST {{baseUrl}}/api/screen
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "name": "Screen 1",
+  "capacity": 120,
+  "screenType": "2D",
+  "theaterId": {{theaterId}}
+}
+
+### Update a screen
+PUT {{baseUrl}}/api/screen/{{screenId}}
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "name": "Screen 1",
+  "capacity": 120,
+  "screenType": "2D",
+  "theaterId": {{theaterId}}
+}
+
+### Delete a screen (409 when it has seats or shows)
+DELETE {{baseUrl}}/api/screen/{{screenId}}
+Authorization: Bearer {{token}}

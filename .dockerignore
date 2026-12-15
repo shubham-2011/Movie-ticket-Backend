@@ -1,0 +1,12 @@
+.git
+.vs
+bin
+obj
+**/bin
+**/obj
+appsettings.Local.json
+.env
+basic
+basics
+Hello
+knowledge

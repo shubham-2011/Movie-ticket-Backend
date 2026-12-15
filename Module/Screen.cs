@@ -6,6 +6,7 @@ namespace dotnet_movie_api.Module
         public string Name { get; set; } = string.Empty; // e.g., "Screen 1" or "IMAX"
         public int Capacity { get; set; }
         public string ScreenType { get; set; } = "2D";
+        public string LayoutStyle { get; set; } = "Rectangular";
 
         public int TheaterId { get; set; }
         public Theater Theater { get; set; } = null!;

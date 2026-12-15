@@ -1,123 +1,125 @@
-﻿using dotnet_movie_api.Databace;
-using dotnet_movie_api.Module;
-using Microsoft.AspNetCore.Http;
+using dotnet_movie_api.Contracts;
+using dotnet_movie_api.Services;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.EntityFrameworkCore;
 
-namespace dotnet_movie_api.Controllers
+namespace dotnet_movie_api.Controllers;
+
+[ApiController]
+[Authorize(Roles = "admin")]
+[Route("api/[controller]")]
+public class TheaterController : ControllerBase
 {
-    [Route("api/[controller]")]
-    [ApiController]
-    public class TheaterController : ControllerBase
+    private readonly ITheaterCatalogService _service;
+
+    public TheaterController(ITheaterCatalogService service) => _service = service;
+
+    [HttpGet]
+    [AllowAnonymous]
+    public async Task<ActionResult<IEnumerable<TheaterResponse>>> GetTheaters(
+        CancellationToken cancellationToken) =>
+        Ok(await _service.GetAllAsync(cancellationToken));
+
+    [HttpGet("theator-count")]
+    [AllowAnonymous]
+    public async Task<IActionResult> GetTheaterCount(CancellationToken cancellationToken) =>
+        Ok((await _service.GetCountAsync(cancellationToken)).ToString());
+
+    [HttpGet("{id:int}")]
+    [AllowAnonymous]
+    public async Task<ActionResult<TheaterResponse>> GetTheater(
+        int id,
+        CancellationToken cancellationToken)
     {
-        private readonly AppDbContext _context;
+        var theater = await _service.GetByIdAsync(id, cancellationToken);
+        return theater is null ? NotFound() : Ok(theater);
+    }
 
-        public TheaterController(AppDbContext context)
+    [HttpGet("by-location/{locationId:int}")]
+    [AllowAnonymous]
+    public async Task<ActionResult<IEnumerable<TheaterResponse>>> GetByLocation(
+        int locationId,
+        CancellationToken cancellationToken)
+    {
+        var theaters = await _service.GetByLocationAsync(locationId, cancellationToken);
+        return theaters.Count == 0 ? NotFound("No theaters found") : Ok(theaters);
+    }
+
+    [HttpPost]
+    public async Task<ActionResult<TheaterResponse>> CreateTheater(
+        CreateTheaterRequest request,
+        CancellationToken cancellationToken)
+    {
+        try
         {
-            _context = context;
+            var theater = await _service.CreateAsync(request, cancellationToken);
+            return CreatedAtAction(nameof(GetTheater), new { id = theater.Id }, theater);
         }
-
-        // 1. READ ALL: GET api/theator
-        [HttpGet]
-        public async Task<ActionResult<IEnumerable<Theater>>> GetTheators()
+        catch (CatalogValidationException exception)
         {
-
-            var theaters = await _context.Theaters
-       .Include(t => t.Location)   // ✅ ADD THIS
-       .Include(t => t.Screens)
-       .ToListAsync();
-
-            return Ok(theaters);
-        }
-        [HttpGet("theator-count")]
-        public async Task<IActionResult> GetMoviesCount()
-        {
-            var count = await _context.Theaters.CountAsync();
-            return Ok($"{count}");
-        }
-        // 2. READ ONE: GET api/theator/5
-        [HttpGet("{id}")]
-        public async Task<ActionResult<Theater>> GetTheator(int id)
-        {
-            var theator = await _context.Theaters
-                .Include(t => t.Screens)
-                .FirstOrDefaultAsync(t => t.Id == id);
-
-            if (theator == null) return NotFound();
-            return theator;
-        }
-        [HttpGet("by-location/{locationId}")]
-        public async Task<ActionResult<IEnumerable<Theater>>> GetByLocation(int locationId)
-        {
-            var theaters = await _context.Theaters
-                .Where(t => t.LocationId == locationId)
-                .Include(t => t.Location)
-                .Include(t => t.Screens)
-                .ToListAsync();
-
-            if (!theaters.Any())
-                return NotFound("No theaters found");
-
-            return Ok(theaters); // ✅ correct
-        }
-        // 3. CREATE: POST api/theator
-        [HttpPost]
-        public async Task<ActionResult<Theater>> PostTheator(Theater theator)
-        {
-            // 🔥 VERY IMPORTANT FIX
-            if (theator.LocationId != null)
+            return BadRequest(new ProblemDetails
             {
-                var location = await _context.Locations.FindAsync(theator.LocationId);
-
-                if (location == null)
-                    return BadRequest("Invalid LocationId");
-
-                theator.Location = location; // attach existing location
-            }
-
-            _context.Theaters.Add(theator);
-            await _context.SaveChangesAsync();
-
-            return CreatedAtAction(nameof(GetTheator), new { id = theator.Id }, theator);
+                Title = "Invalid theater details",
+                Detail = exception.Message,
+                Status = StatusCodes.Status400BadRequest
+            });
         }
-
-        // 4. UPDATE: PUT api/theator/5
-        [HttpPut("{id}")]
-        public async Task<IActionResult> PutTheator(int id, Theater theator)
+        catch (CatalogConflictException exception)
         {
-            if (id != theator.Id) return BadRequest();
-
-            if (theator.LocationId != null)
+            return Conflict(new ProblemDetails
             {
-                var location = await _context.Locations.FindAsync(theator.LocationId);
-                if (location == null)
-                    return BadRequest("Invalid LocationId");
-
-                theator.Location = location;
-            }
-
-            _context.Entry(theator).State = EntityState.Modified;
-            await _context.SaveChangesAsync();
-
-            return NoContent();
+                Title = "Theater already exists",
+                Detail = exception.Message,
+                Status = StatusCodes.Status409Conflict
+            });
         }
+    }
 
-        // 5. DELETE: DELETE api/theator/5
-        [HttpDelete("{id}")]
-        public async Task<IActionResult> DeleteTheator(int id)
+    [HttpPut("{id:int}")]
+    public async Task<IActionResult> UpdateTheater(
+        int id,
+        UpdateTheaterRequest request,
+        CancellationToken cancellationToken)
+    {
+        try
         {
-            var theator = await _context.Theaters.FindAsync(id);
-            if (theator == null) return NotFound();
-
-            _context.Theaters.Remove(theator);
-            await _context.SaveChangesAsync();
-
-            return NoContent();
+            var theater = await _service.UpdateAsync(id, request, cancellationToken);
+            return theater is null ? NotFound() : Ok(theater);
         }
-
-        private bool TheatorExists(int id)
+        catch (CatalogValidationException exception)
         {
-            return _context.Theaters.Any(e => e.Id == id);
+            return BadRequest(new ProblemDetails
+            {
+                Title = "Invalid theater details",
+                Detail = exception.Message,
+                Status = StatusCodes.Status400BadRequest
+            });
         }
+        catch (CatalogConflictException exception)
+        {
+            return Conflict(new ProblemDetails
+            {
+                Title = "Theater already exists",
+                Detail = exception.Message,
+                Status = StatusCodes.Status409Conflict
+            });
+        }
+    }
+
+    [HttpDelete("{id:int}")]
+    public async Task<IActionResult> DeleteTheater(int id, CancellationToken cancellationToken)
+    {
+        var result = await _service.DeleteAsync(id, cancellationToken);
+        return result switch
+        {
+            CatalogDeleteStatus.NotFound => NotFound(),
+            CatalogDeleteStatus.InUse => Conflict(new ProblemDetails
+            {
+                Title = "Theater is in use",
+                Detail = "Remove its screens before deleting this theater.",
+                Status = StatusCodes.Status409Conflict
+            }),
+            _ => NoContent()
+        };
     }
 }

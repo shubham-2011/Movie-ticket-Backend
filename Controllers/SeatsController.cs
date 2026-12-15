@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.EntityFrameworkCore;
 using dotnet_movie_api.Databace;
 using dotnet_movie_api.Module;
@@ -17,6 +18,7 @@ namespace dotnet_movie_api.Controllers
 
     [Route("api/[controller]")]
     [ApiController]
+    [Authorize(Roles = "admin")]
     public class SeatsController : ControllerBase
     {
         private readonly AppDbContext _context;
@@ -28,6 +30,7 @@ namespace dotnet_movie_api.Controllers
 
         // ✅ GET: api/seats
         [HttpGet]
+        [AllowAnonymous]
         public async Task<ActionResult<IEnumerable<Seat>>> GetSeats()
         {
             return await _context.Seats.Include(s => s.Screen).ToListAsync();
@@ -35,6 +38,7 @@ namespace dotnet_movie_api.Controllers
 
         // ✅ GET: api/seats/count
         [HttpGet("count")]
+        [AllowAnonymous]
         public async Task<int> GetCount()
         {
             return await _context.Seats.CountAsync();
@@ -42,6 +46,7 @@ namespace dotnet_movie_api.Controllers
 
         // ✅ GET: api/seats/screen/5
         [HttpGet("screen/{screenId}")]
+        [AllowAnonymous]
         public async Task<ActionResult<IEnumerable<Seat>>> GetSeatsByScreen(int screenId)
         {
             return await _context.Seats
